@@ -1,0 +1,5 @@
+# Livros com direitos autorais e o texto extraído deles
+referencias/
+
+__pycache__/
+*.pyc

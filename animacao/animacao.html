@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fila de banco, minuto a minuto</title>
+<style>
+:root {
+  color-scheme: light;
+  --tinta: #17324d; --suave: #52687c; --linha: #c9d5da; --papel: #ffffff; --piso: #eef3f1;
+  --parede: #bfdcd5; --faixa: #f2b705; --espera: #e0a100; --atende: #1e7f5c; --sai: #c0322a;
+  --andar: .55s;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--papel); color: var(--tinta);
+  font: 16px/1.45 Bahnschrift, "DIN Alternate", "Roboto Condensed", "Noto Sans", "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums; }
+main { max-width: 1240px; margin: 0 auto; padding: 20px 20px 48px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; margin-bottom: 12px; }
+h1 { font-size: 28px; line-height: 1.15; margin: 0; font-weight: 700; }
+h2 { font-size: 20px; margin: 0 0 10px; }
+h3 { font-size: 17px; margin: 0; }
+header p { margin: 0; color: var(--suave); }
+.rolagem { overflow-x: auto; }
+#cena { display: block; width: 100%; min-width: 680px; border-radius: 6px; }
+#cena text { font-family: inherit; fill: var(--tinta); }
+.pessoa { transition: transform var(--andar) ease-in-out; }
+.parado .pessoa { transition: none; }
+.senha { font-weight: 700; font-size: 17px; text-anchor: middle; }
+.tempo-espera { font-size: 14px; text-anchor: middle; }
+.balao { visibility: hidden; }
+.recusado .balao { visibility: visible; }
+#caixa-corpo { transition: transform .3s; transform-box: fill-box; transform-origin: 50% 100%; }
+.dormindo #caixa-corpo { transform: translateY(9px) rotate(9deg); }
+#zzz { visibility: hidden; }
+.dormindo #zzz { visibility: visible; }
+
+#frase { font-size: 23px; line-height: 1.3; min-height: 2.6em; margin: 14px 0 10px; max-width: 48em; }
+.comandos { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 18px; }
+button, select { font: inherit; color: var(--tinta); background: #fff; border: 1.5px solid var(--tinta);
+  border-radius: 4px; padding: 7px 14px; cursor: pointer; }
+button:hover, select:hover { background: var(--piso); }
+#tocar { background: var(--tinta); color: #fff; min-width: 6.5em; }
+#tocar:hover { background: #24496d; }
+:focus-visible { outline: 3px solid var(--faixa); outline-offset: 2px; }
+.comandos label { display: inline-flex; align-items: center; gap: 7px; margin-left: 8px; cursor: pointer; }
+input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--tinta); }
+
+.numeros { display: grid; grid-template-columns: repeat(6, auto); justify-content: space-between; gap: 10px 24px;
+  margin: 0 0 22px; padding: 12px 0; border-block: 1.5px solid var(--linha); }
+.numeros dt { color: var(--suave); }
+.numeros dd { margin: 0; font-size: 24px; font-weight: 700; line-height: 1.2; }
+
+section { margin-top: 30px; }
+#dentro:has(+ #numeros) { margin: 0 0 22px; }
+#linha { display: block; width: 100%; cursor: pointer; touch-action: none; }
+#linha text { font-family: inherit; fill: var(--suave); }
+.legenda { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 8px 0 0; padding: 0; list-style: none; color: var(--suave); }
+.legenda i { display: inline-block; width: 18px; height: 10px; margin-right: 6px; border-radius: 2px; }
+
+.programa { display: grid; grid-template-columns: 1fr 290px 1fr; gap: 28px; }
+.thread header { margin-bottom: 8px; justify-content: space-between; }
+.estado { color: var(--suave); }
+.codigo { margin: 0; padding: 0; list-style: none; font: 14px/1.5 Consolas, "DejaVu Sans Mono", monospace; }
+.codigo li { padding: 4px 10px; border-left: 4px solid var(--linha); white-space: pre-wrap; overflow-wrap: anywhere; }
+.codigo li.ativa { background: #fdf0c4; border-color: var(--faixa); }
+.codigo li.ativa.espera { background: #e3ebf2; border-color: var(--suave); }
+.semaforo + .semaforo { margin-top: 14px; }
+.semaforo > div:first-child { display: flex; justify-content: space-between; align-items: baseline; }
+.semaforo b { font-size: 26px; line-height: 1.1; }
+.semaforo p { margin: 2px 0 0; color: var(--suave); font-size: 15px; }
+.pinos { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; min-height: 14px; }
+.pinos i { width: 22px; height: 12px; border: 1.5px solid var(--tinta); border-radius: 2px; }
+.pinos i.cheio { background: var(--tinta); }
+#s-mutex.preso b { color: var(--sai); }
+.nota { color: var(--suave); max-width: 75ch; }
+
+#registro { max-height: 290px; overflow-y: auto; margin: 0; padding: 0; list-style: none; border: 1.5px solid var(--linha); border-radius: 4px; }
+#registro button { display: grid; grid-template-columns: 6.5em 7em 7em 1fr; width: 100%; text-align: left; border: 0; border-radius: 0; padding: 4px 12px; }
+#registro li.futuro button { color: #6d7f8e; }
+#registro li.atual button { background: #fdf0c4; }
+#registro .DESISTENCIA { color: var(--sai); font-weight: 700; }
+
+@media (max-width: 900px) {
+  .programa { grid-template-columns: 1fr; }
+  .numeros { grid-template-columns: repeat(3, auto); }
+  #frase { font-size: 20px; }
+}
+@media (max-width: 480px) { #registro button { grid-template-columns: 5.5em 6.2em 5.2em 1fr; padding-inline: 6px; } }
+@media (prefers-reduced-motion: reduce) { .pessoa, #caixa-corpo { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+<header><h1>Fila de banco, minuto a minuto</h1><p id="parametros"></p></header>
+
+<div class="rolagem">
+<svg id="cena" viewBox="0 0 1200 372" role="img" aria-label="Agência bancária: clientes entram pela porta à esquerda, esperam na fila e são atendidos no guichê à direita">
+  <rect width="1200" height="290" fill="#bfdcd5"/>
+  <rect y="290" width="1200" height="82" fill="#e3ebe8"/>
+  <rect y="284" width="1200" height="6" fill="#8fb8ae"/>
+  <g>
+    <rect x="22" y="92" width="116" height="198" fill="#17324d"/>
+    <rect x="30" y="100" width="48" height="190" fill="#e4f3f6"/><rect x="82" y="100" width="48" height="190" fill="#e4f3f6"/>
+    <path d="M74 185v26M86 185v26" stroke="#17324d" stroke-width="4"/>
+    <text x="80" y="82" text-anchor="middle" font-size="18" font-weight="700">Entrada</text>
+  </g>
+  <g><rect x="168" y="26" width="176" height="66" rx="4" fill="#fff"/>
+    <text x="182" y="49" font-size="15">Minuto simulado</text>
+    <text id="relogio" x="182" y="81" font-size="30" font-weight="700">0,00</text></g>
+  <g id="lugares"></g>
+  <g>
+    <rect x="918" y="22" width="216" height="74" rx="4" fill="#17324d"/>
+    <text x="934" y="47" font-size="15" style="fill:#fff">Senha chamada</text>
+    <text id="painel" x="934" y="85" font-size="34" font-weight="700" style="fill:#ffd24a">Nenhuma</text>
+  </g>
+  <g id="guiche">
+    <g id="caixa-corpo">
+      <path d="M1026 232c0-34 14-48 34-48s34 14 34 48z" fill="#1e7f5c"/><path d="M1054 186l6 26 6-26z" fill="#fff"/>
+      <circle cx="1060" cy="164" r="20" fill="#c98f68"/><path d="M1040 162c0-28 40-28 40 0-8-10-32-10-40 0z" fill="#33241c"/>
+    </g>
+    <text id="zzz" x="1090" y="150" font-size="26" font-weight="700">zzz</text>
+    <rect x="984" y="226" width="152" height="64" fill="#36648b"/><rect x="976" y="218" width="168" height="12" fill="#17324d"/>
+    <rect x="1000" y="248" width="120" height="14" rx="2" fill="#fff"/><rect id="progresso" x="1000" y="248" width="0" height="14" rx="2" fill="#f2b705"/>
+    <text id="situacao" x="1060" y="281" text-anchor="middle" font-size="14" style="fill:#fff"></text>
+  </g>
+  <g id="pessoas"></g>
+</svg>
+</div>
+
+<p id="frase"></p>
+<div class="comandos">
+  <button id="tocar">Iniciar</button>
+  <button id="voltar">Anterior</button>
+  <button id="avancar">Próximo</button>
+  <button id="zerar">Recomeçar</button>
+  <label>Velocidade <select id="velocidade"><option value=".5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+  <label><input type="checkbox" id="detalhe"> Mostrar cada operação dos semáforos</label>
+</div>
+
+<dl class="numeros" id="numeros">
+  <div><dt>Chegaram</dt><dd id="n-chegaram"></dd></div>
+  <div><dt>Na fila</dt><dd id="n-fila"></dd></div>
+  <div><dt>Atendidos</dt><dd id="n-atendidos"></dd></div>
+  <div><dt>Desistiram</dt><dd id="n-desistiram"></dd></div>
+  <div><dt>Espera média</dt><dd id="n-espera"></dd></div>
+  <div><dt>Caixa ocupado</dt><dd id="n-ocupacao"></dd></div>
+</dl>
+
+<section>
+  <h2>Linha do tempo</h2>
+  <svg id="linha" role="img" aria-label="Espera e atendimento de cada cliente ao longo do tempo. Clique para ir a um instante."></svg>
+  <ul class="legenda"><li><i style="background:var(--espera)"></i>Esperando na fila</li><li><i style="background:var(--atende)"></i>Em atendimento</li><li><i style="background:var(--sai);width:10px"></i>Desistiu</li><li>Clique em qualquer ponto para ir até ele</li></ul>
+</section>
+
+<section id="dentro">
+  <h2>Por dentro do programa</h2>
+  <div class="programa">
+    <div class="thread"><header><h3>Thread do gerador</h3><span class="estado" id="e-ger"></span></header>
+      <ol class="codigo" id="cod-g"></ol></div>
+    <div>
+      <div class="semaforo" id="s-vagas"><div><h3>vagas</h3><b></b></div><div class="pinos"></div><p>Lugares livres na fila</p></div>
+      <div class="semaforo" id="s-clientes"><div><h3>clientes</h3><b></b></div><div class="pinos"></div><p id="p-clientes">Clientes à espera do caixa</p></div>
+      <div class="semaforo" id="s-mutex"><div><h3>mutex</h3><b></b></div><p id="p-mutex"></p></div>
+    </div>
+    <div class="thread"><header><h3>Thread do caixa</h3><span class="estado" id="e-cx"></span></header>
+      <ol class="codigo" id="cod-c"></ol></div>
+  </div>
+  <p class="nota">Os eventos e os instantes vêm de uma execução real do simulador. O programa não registra as operações dos semáforos: aqui elas são reconstituídas a partir do código, que aparece resumido.</p>
+</section>
+
+<section id="secao-registro">
+  <h2>Registro dos eventos</h2>
+  <ol id="registro"></ol>
+</section>
+</main>
+
+<script type="application/json" id="dados">{"parametros": {"clientes": 8, "capacidade": 2, "taxa_chegada": 0.8, "taxa_atendimento": 0.4, "semente": 42, "escala": 0.1}, "eventos": [[1.2803199500012852, "CHEGADA", 1, 0], [1.2836979599978804, "INICIO", 1, 0], [1.3156590099970344, "CHEGADA", 2, 0], [1.7201138299969898, "CHEGADA", 3, 1], [2.039627419999306, "CHEGADA", 4, 2], [2.0408968900028412, "DESISTENCIA", 4, 2], [2.6567272299962497, "FIM", 1, 2], [2.657860740000615, "INICIO", 2, 1], [2.7361476500027493, "FIM", 2, 1], [2.737009920001583, "INICIO", 3, 0], [3.3565613999962807, "FIM", 3, 0], [3.7106536400006007, "CHEGADA", 5, 0], [3.7144501399961882, "INICIO", 5, 0], [3.78477340000245, "FIM", 5, 0], [5.126356149994535, "CHEGADA", 6, 0], [5.12975990999621, "INICIO", 6, 0], [5.687179139995351, "FIM", 6, 0], [7.912853879997783, "CHEGADA", 7, 0], [7.915913549995821, "INICIO", 7, 0], [8.033306219995211, "CHEGADA", 8, 0], [10.542728250002256, "FIM", 7, 1], [10.543794360000902, "INICIO", 8, 0], [12.515392519999295, "FIM", 8, 0]], "resumo": {"atendidos": 7, "desistencias": 1, "espera_media": 0.6976034142865372, "espera_maxima": 2.510488140005691, "tempo_medio_banco": 1.7400352728587416, "ocupacao_caixa": 0.5830438796342157}}</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("dados").textContent);
+const $ = id => document.getElementById(id);
+const num = (v, casas = 2) => v.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
+const svg = (tag, atributos = {}, pai) => {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(atributos)) e.setAttribute(k, v);
+  if (pai) pai.append(e);
+  return e;
+};
+const CAP = D.parametros.capacidade, N = D.parametros.clientes, EV = D.eventos;
+const T = EV.length ? EV.at(-1)[0] : 1;
+
+const CODIGO = {
+  g: { pausa: "self._pausar(intervalo)", chega: "self._registrar(CHEGADA, numero)", vaga: "self._vagas.acquire(blocking=False)",
+       mutex: "with self._mutex:", insere: "    self._fila.append(cliente)", avisa: "self._clientes.release()",
+       desiste: "self._registrar(DESISTENCIA, numero)", fecha: "self._fila.fechar()" },
+  c: { dorme: "self._clientes.acquire()", mutex: "with self._mutex:", retira: "    cliente = self._fila.popleft()",
+       vaga: "self._vagas.release()", inicio: "self._registrar(INICIO, cliente.numero)", pausa: "self._pausar(cliente.atendimento)",
+       fim: "self._registrar(FIM, cliente.numero)" },
+};
+
+/* Cada cliente: instantes de chegada, início, fim e desistência. */
+const C = Array.from({ length: N + 1 }, () => ({}));
+const CAMPO = { CHEGADA: "chegada", INICIO: "inicio", FIM: "fim", DESISTENCIA: "desistencia" };
+for (const [t, tipo, n] of EV) C[n][CAMPO[tipo]] = t;
+
+/* Roteiro: transforma os eventos em passos, com o estado do banco depois de cada um. */
+const passos = [], grupos = [], mudancas = C.map(() => [[-1, "fora"]]);
+const est = { fila: [], guiche: null, vagas: CAP, clientes: 0, mutex: "", ger: "Esperando a próxima chegada", cx: "Dormindo",
+              lg: "pausa", lc: "dorme", chegaram: 0, atendidos: 0, desistiram: 0, fechada: false, eventos: 0 };
+let agora = 0;
+const grupo = frase => grupos.push(frase);
+const passo = (mudanca, frase, espera = 0) => {
+  Object.assign(est, mudanca);
+  passos.push({ ...est, fila: [...est.fila], t: agora, frase, espera, g: grupos.length - 1 });
+};
+const situar = (n, onde) => mudancas[n].push([passos.length, onde]);
+
+function entrar(n) {
+  passo({ vagas: est.vagas - 1, lg: "vaga" }, `vagas.acquire: havia lugar, e o cliente ${n} pega um.`);
+  passo({ mutex: "gerador", lg: "mutex" }, "O gerador pega o mutex. Agora só ele mexe na fila.");
+  situar(n, "fila"); est.fila.push(n);
+  passo({ lg: "insere" }, `append: o cliente ${n} entra no fim da fila.`);
+  passo({ mutex: "", lg: "avisa" }, "O gerador solta o mutex.");
+  passo({ clientes: est.clientes + 1 }, "clientes.release: avisa que há mais um cliente." + (est.cx === "Dormindo" ? " O caixa acorda." : ""), .3);
+  passo({ lg: "pausa", ger: "Esperando a próxima chegada" }, "O gerador espera a próxima chegada.");
+}
+function fechar() {
+  grupo("Não virá mais ninguém. O gerador fecha a fila e termina.");
+  passo({ mutex: "gerador", lg: "fecha", ger: "Fechando a fila" }, "fechar: com o mutex, o gerador marca a fila como fechada.");
+  passo({ mutex: "", fechada: true, clientes: est.clientes + 1 }, "fechar: libera clientes uma vez a mais, para o caixa não dormir para sempre.", .5);
+  passo({ lg: "", ger: "Terminou" }, "A thread do gerador termina.");
+}
+
+grupo("O banco abriu. Não há ninguém na fila, e o caixa dorme.");
+passo({}, "O banco abriu. O caixa dorme em clientes.acquire, porque clientes vale 0.");
+let pendente = null;
+const ultimoDoGerador = EV.findLastIndex(e => e[1] === "CHEGADA" || e[1] === "DESISTENCIA");
+EV.forEach(([t, tipo, n, tamanho], i) => {
+  agora = t;
+  const registrado = { eventos: i + 1 };
+  if (tipo === "CHEGADA") {
+    const vazio = tamanho === 0 ? "não encontrou ninguém na fila" : `encontrou ${tamanho} na fila`;
+    const entra = C[n].desistencia === undefined;
+    grupo(`O cliente ${n} chegou e ${vazio}.` + (entra ? " Entrou." : ""));
+    situar(n, "porta");
+    passo({ ...registrado, lg: "chega", ger: `Recebendo o cliente ${n}`, chegaram: est.chegaram + 1 }, `Chegada do cliente ${n}, que ${vazio}.`, .4);
+    if (entra) { if (est.fila.length < CAP) entrar(n); else pendente = n; }
+  } else if (tipo === "DESISTENCIA") {
+    grupo(`A fila está cheia, com ${CAP} de ${CAP} lugares ocupados. O cliente ${n} desistiu.`);
+    situar(n, "recusado");
+    passo({ lg: "vaga" }, `vagas.acquire(blocking=False) devolve False: não há lugar para o cliente ${n}.`);
+    passo({ ...registrado, lg: "desiste", desistiram: est.desistiram + 1 }, `Desistência do cliente ${n}.`, .9);
+    situar(n, "fora");
+    passo({ lg: "pausa", ger: "Esperando a próxima chegada" }, `O cliente ${n} vai embora.`);
+  } else if (tipo === "INICIO") {
+    const resta = tamanho === 0 ? "Ninguém ficou na fila." : tamanho === 1 ? "Ficou 1 na fila." : `Ficaram ${tamanho} na fila.`;
+    grupo(`O caixa chamou o cliente ${n}, que esperou ${num(t - C[n].chegada)} min. ${resta}`);
+    passo({ clientes: est.clientes - 1, lc: "dorme", cx: "Chamando o próximo" }, "clientes.acquire: há alguém esperando, e o caixa segue.");
+    passo({ mutex: "caixa", lc: "mutex" }, "O caixa pega o mutex. Agora só ele mexe na fila.");
+    situar(n, "guiche"); est.fila = est.fila.filter(x => x !== n);
+    passo({ lc: "retira", guiche: n }, `popleft: o cliente ${n}, primeiro da fila, é chamado.`);
+    passo({ mutex: "", lc: "vaga" }, "O caixa solta o mutex.");
+    passo({ vagas: est.vagas + 1 }, "vagas.release: abre um lugar na fila antes de atender.");
+    if (pendente !== null) { const p = pendente; pendente = null; entrar(p); }
+    passo({ ...registrado, lc: "inicio", cx: `Atendendo o cliente ${n}` }, `Início do atendimento do cliente ${n}.`, .35);
+    passo({ lc: "pausa" }, `O caixa atende o cliente ${n}.`);
+  } else {
+    const ocioso = est.clientes === 0;
+    grupo(`O cliente ${n} foi atendido em ${num(t - C[n].inicio)} min e saiu.` + (ocioso ? " Não há ninguém na fila, e o caixa dorme." : ""));
+    situar(n, "saiu");
+    passo({ ...registrado, lc: "fim", guiche: null, atendidos: est.atendidos + 1, cx: "Concluindo" }, `Fim do atendimento do cliente ${n}.`, .35);
+    if (ocioso) passo({ lc: "dorme", cx: "Dormindo" }, "clientes vale 0: o caixa dorme em clientes.acquire, sem segurar o mutex.");
+  }
+  if (i === ultimoDoGerador) fechar();
+});
+if (!EV.length) fechar();
+grupo(`Fim. ${est.atendidos} ${est.atendidos === 1 ? "atendido" : "atendidos"} e ${est.desistiram} ${est.desistiram === 1 ? "desistência" : "desistências"}, de um total de ${N}.`);
+passo({ clientes: est.clientes - 1, lc: "dorme", cx: "Chamando o próximo" }, "clientes.acquire: com o sinal extra de fechar, o caixa segue sem dormir.");
+passo({ mutex: "caixa", lc: "mutex" }, "Com o mutex, o caixa vê a fila vazia. Como ela está fechada, não há mais o que esperar.");
+passo({ mutex: "", clientes: est.clientes + 1 }, "Ele devolve o sinal e recebe None.");
+passo({ lc: "", cx: "Terminou" }, "A thread do caixa termina, e com ela o programa.");
+
+/* Cena */
+const VISIVEIS = Math.min(CAP, 14), FRENTE = 850, ESP = Math.min(92, 600 / VISIVEIS), TAM = Math.min(1, ESP / 62);
+const lugares = $("lugares");
+const xLugar = k => FRENTE - k * ESP;
+const fimFila = xLugar(VISIVEIS - 1);
+svg("path", { d: `M${fimFila - 30} 222H${FRENTE + 34}`, stroke: "#f2b705", "stroke-width": 7 }, lugares);
+for (const x of [fimFila - 30, (fimFila + FRENTE) / 2, FRENTE + 34]) {
+  svg("path", { d: `M${x} 212v84`, stroke: "#17324d", "stroke-width": 6 }, lugares);
+  svg("ellipse", { cx: x, cy: 298, rx: 15, ry: 4, fill: "#17324d" }, lugares);
+}
+for (let k = 0; k < VISIVEIS; k++)
+  svg("ellipse", { cx: xLugar(k), cy: 338, rx: 28 * TAM, ry: 9, fill: "#fff", stroke: "#f2b705", "stroke-width": 4 }, lugares);
+svg("text", { x: (fimFila + FRENTE) / 2, y: 366, "text-anchor": "middle", "font-size": 15 }, lugares).textContent =
+  CAP === 1 ? "1 lugar na fila" : `${CAP} lugares na fila`;
+const excesso = svg("text", { x: fimFila - 40, y: 326, "text-anchor": "end", "font-size": 18, "font-weight": 700 }, lugares);
+
+const ROUPAS = ["#3b5b8c", "#7a5c99", "#2f7f8f", "#8a6a4f", "#50617a", "#a0577e"], PELES = ["#f0c8a4", "#8d5a3b", "#d9a27a", "#5f3b28"];
+const pessoas = C.map((_, n) => {
+  if (!n) return null;
+  const g = svg("g", { class: "pessoa" }, $("pessoas")), roupa = ROUPAS[n % 6];
+  g.innerHTML = `<g transform="scale(${TAM})"><path d="M-9-34v32M9-34v32" stroke="#26313c" stroke-width="11" stroke-linecap="round"/>
+    <path d="M-23-36v-38c0-16 10-24 23-24s23 8 23 24v38z" fill="${roupa}"/><circle cy="-116" r="17" fill="${PELES[n % 4]}"/>
+    <path d="M-17-117c-2-24 36-24 34 0-9-8-25-8-34 0z" fill="#2b211c"/>
+    <rect x="-18" y="-76" width="36" height="27" rx="2" fill="#fff"/><text class="senha" y="-56">${n}</text>
+    <text class="tempo-espera" y="-142"></text>
+    <g class="balao"><path d="M-52-186h104v34h-42l-10 12-10-12h-42z" fill="#c0322a"/><text y="-163" text-anchor="middle" font-size="17" font-weight="700" style="fill:#fff">Fila cheia</text></g></g>`;
+  return { g, espera: g.querySelector(".tempo-espera"), onde: "" };
+});
+const ondeEsta = (n, i) => { const m = mudancas[n]; let k = m.length - 1; while (m[k][0] > i) k--; return m[k][1]; };
+
+/* Linha do tempo */
+const linha = $("linha"), LARG = 1200, ESQ = 78, ALT = Math.max(3, Math.min(15, 330 / Math.max(N, 1))), TOPO = 34;
+const FUNDO = TOPO + 6 + N * ALT, xt = t => ESQ + (t / T) * (LARG - ESQ - 12);
+linha.setAttribute("viewBox", `0 0 ${LARG} ${FUNDO + 26}`);
+svg("text", { x: 0, y: 23, "font-size": 15 }, linha).textContent = "Caixa";
+svg("rect", { x: ESQ, y: 8, width: LARG - ESQ - 12, height: 20, fill: "#e3ebe8" }, linha);
+const passoEixo = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find(p => T / p <= 12) || 5000;
+for (let t = 0; t <= T; t += passoEixo) {
+  svg("path", { d: `M${xt(t)} ${TOPO}V${FUNDO}`, stroke: "#dde5e8" }, linha);
+  svg("text", { x: xt(t), y: FUNDO + 19, "text-anchor": "middle", "font-size": 14 }, linha).textContent = t;
+}
+svg("text", { x: 0, y: FUNDO + 19, "font-size": 14 }, linha).textContent = "Minuto";
+for (let n = 1; n <= N; n++) {
+  const c = C[n], y = TOPO + 6 + (n - 1) * ALT, h = Math.max(2, ALT * .73);
+  if (ALT >= 12 || n % Math.ceil(12 / ALT) === 1)
+    svg("text", { x: 0, y: y + h, "font-size": 13 }, linha).textContent = `Cliente ${n}`;
+  if (c.desistencia !== undefined) { svg("rect", { x: xt(c.chegada) - h / 2, y, width: h, height: h, fill: "#c0322a" }, linha); continue; }
+  svg("rect", { x: xt(c.chegada), y, width: xt(c.inicio) - xt(c.chegada), height: h, fill: "#e0a100" }, linha);
+  svg("rect", { x: xt(c.inicio), y, width: Math.max(1, xt(c.fim) - xt(c.inicio)), height: h, fill: "#1e7f5c" }, linha);
+  svg("rect", { x: xt(c.inicio), y: 8, width: Math.max(1, xt(c.fim) - xt(c.inicio) - 1), height: 20, fill: "#1e7f5c" }, linha);
+}
+const veu = svg("rect", { y: 0, height: FUNDO, fill: "#fff", opacity: .62, "pointer-events": "none" }, linha);
+const cursor = svg("path", { stroke: "#17324d", "stroke-width": 3, "pointer-events": "none" }, linha);
+
+/* Código, semáforos e registro */
+const linhas = {};
+for (const lado of ["g", "c"]) for (const [chave, texto] of Object.entries(CODIGO[lado])) {
+  const li = document.createElement("li"); li.textContent = texto; $("cod-" + lado).append(li); linhas[lado + chave] = li;
+}
+const NOMES = { CHEGADA: "chegada", INICIO: "início", FIM: "fim", DESISTENCIA: "desistência" };
+const itens = EV.map(([t, tipo, n, f], i) => {
+  const li = document.createElement("li"), b = document.createElement("button");
+  b.innerHTML = `<span>${num(t)} min</span><span class="${tipo}">${NOMES[tipo]}</span><span>cliente ${n}</span><span>fila: ${f}</span>`;
+  b.onclick = () => irPara(passos.findIndex(p => p.eventos === i + 1));
+  li.append(b); $("registro").append(li); return li;
+});
+const p = D.parametros;
+$("parametros").textContent = `${N} clientes, ${CAP} ${CAP === 1 ? "lugar" : "lugares"} na fila e um caixa. Semente ${p.semente}.`;
+
+/* Reprodução: o relógio para por instantes em cada passo, para dar tempo de ver. */
+let detalhado = false, tocando = false, V = 0, atual = -1, antes = 0, inicios = [], pausas = [];
+const SEG_POR_MIN = 1;
+function calcularTempos() {
+  let soma = 0; inicios = []; pausas = passos.map(q => detalhado ? 1.3 : q.espera);
+  passos.forEach((q, i) => { inicios.push(q.t * SEG_POR_MIN + soma); soma += pausas[i]; });
+}
+const total = () => inicios.at(-1) + pausas.at(-1);
+function passoEm(v) { let a = 0, b = passos.length - 1; while (a < b) { const m = (a + b + 1) >> 1; inicios[m] <= v ? a = m : b = m - 1; } return a; }
+
+function pinos(id, cheios, quantos) {
+  const caixa = $(id).querySelector(".pinos"), n = Math.min(quantos, 30);
+  while (caixa.children.length < n) caixa.append(document.createElement("i"));
+  while (caixa.children.length > n) caixa.lastChild.remove();
+  [...caixa.children].forEach((e, i) => e.classList.toggle("cheio", i < cheios));
+  $(id).querySelector("b").textContent = cheios;
+}
+function mostrarPasso(i) {
+  const e = passos[i];
+  pessoas.forEach((q, n) => {
+    if (!q) return;
+    const onde = ondeEsta(n, i), k = onde === "fila" ? e.fila.indexOf(n) : -1;
+    const x = { fora: -70, porta: 128, guiche: 940, saiu: 1290, recusado: xLugar(VISIVEIS) - 6 }[onde] ?? xLugar(Math.min(k, VISIVEIS));
+    const nova = `translate(${x}px,342px)`;
+    if (q.onde !== nova) { q.g.style.transform = nova; q.onde = nova; }
+    q.g.style.visibility = k >= VISIVEIS ? "hidden" : "visible";
+    q.g.classList.toggle("recusado", onde === "recusado");
+    q.naFila = onde === "fila";
+    if (!q.naFila) q.espera.textContent = "";
+  });
+  excesso.textContent = e.fila.length > VISIVEIS ? `e mais ${e.fila.length - VISIVEIS}` : "";
+  $("cena").classList.toggle("dormindo", e.cx === "Dormindo");
+  $("painel").textContent = e.guiche ?? "Nenhuma";
+  $("frase").textContent = detalhado ? e.frase : grupos[e.g];
+  $("e-ger").textContent = e.ger; $("e-cx").textContent = e.cx;
+  for (const li of Object.values(linhas)) li.className = "";
+  if (e.lg) linhas["g" + e.lg].className = "ativa" + (e.lg === "pausa" ? " espera" : "");
+  if (e.lc) linhas["c" + e.lc].className = "ativa" + (e.lc === "pausa" || e.cx === "Dormindo" ? " espera" : "");
+  pinos("s-vagas", e.vagas, CAP); pinos("s-clientes", e.clientes, Math.max(CAP + 1, e.clientes));
+  $("p-clientes").textContent = e.fechada ? "Clientes à espera, mais 1 sinal de fila fechada" : "Clientes à espera do caixa";
+  $("s-mutex").classList.toggle("preso", !!e.mutex);
+  $("s-mutex").querySelector("b").textContent = e.mutex ? 0 : 1;
+  $("p-mutex").textContent = e.mutex ? `Com o ${e.mutex}: ninguém mais mexe na fila` : "Livre: ninguém está mexendo na fila";
+  $("n-chegaram").textContent = `${e.chegaram} de ${N}`; $("n-fila").textContent = `${e.fila.length} de ${CAP}`;
+  $("n-atendidos").textContent = e.atendidos; $("n-desistiram").textContent = e.desistiram;
+  itens.forEach((li, k) => li.className = k === e.eventos - 1 ? "atual" : k >= e.eventos ? "futuro" : "");
+  const li = itens[e.eventos - 1], r = $("registro");
+  r.scrollTop = li ? li.offsetTop - r.offsetTop - r.clientHeight / 2 : 0;
+}
+/* Passos no mesmo instante só se distinguem pelo índice, que por isso pode ser informado. */
+function desenhar(i = passoEm(V)) {
+  const e = passos[i];
+  if (i !== atual) { atual = i; mostrarPasso(i); }
+  const teto = i + 1 < passos.length ? passos[i + 1].t : e.t;
+  const t = Math.min(teto, e.t + Math.max(0, V - inicios[i] - pausas[i]) / SEG_POR_MIN);
+  $("relogio").textContent = num(t);
+  pessoas.forEach((q, n) => { if (q && q.naFila) q.espera.textContent = num(Math.max(0, t - C[n].chegada), 1) + (ESP < 70 ? "" : " min"); });
+  const c = e.guiche && C[e.guiche];
+  $("progresso").setAttribute("width", c && c.fim > c.inicio ? 120 * Math.min(1, Math.max(0, (t - c.inicio) / (c.fim - c.inicio))) : 0);
+  $("situacao").textContent = e.cx === "Terminou" ? "Encerrado" : e.guiche ? "Em atendimento" : e.cx === "Dormindo" ? "Sem clientes" : "Livre";
+  const comecaram = C.filter(q => q.inicio <= t && q.fim !== undefined);
+  const concluidos = comecaram.filter(q => q.fim <= t);
+  $("n-espera").textContent = concluidos.length ? num(concluidos.reduce((s, q) => s + q.inicio - q.chegada, 0) / concluidos.length) + " min" : "0,00 min";
+  $("n-ocupacao").textContent = num(t ? 100 * comecaram.reduce((s, q) => s + Math.min(q.fim, t) - q.inicio, 0) / t : 0, 1) + "%";
+  veu.setAttribute("x", xt(t)); veu.setAttribute("width", Math.max(0, LARG - xt(t)));
+  cursor.setAttribute("d", `M${xt(t)} 0V${FUNDO}`);
+}
+function saltar(v) {
+  document.body.classList.add("parado"); V = Math.max(0, Math.min(total(), v)); desenhar();
+  $("cena").getBoundingClientRect(); document.body.classList.remove("parado");
+}
+function tocar(sim) {
+  if (sim && V >= total()) saltar(0);
+  tocando = sim; $("tocar").textContent = sim ? "Pausar" : V >= total() ? "Ver de novo" : V > 0 ? "Continuar" : "Iniciar";
+  if (sim) { antes = performance.now(); requestAnimationFrame(quadro); }
+}
+function quadro(ms) {
+  if (!tocando) return;
+  V = Math.min(total(), V + Math.max(0, Math.min(.1, (ms - antes) / 1000)) * +$("velocidade").value); antes = ms; desenhar();
+  V >= total() ? tocar(false) : requestAnimationFrame(quadro);
+}
+function irPara(i, comMovimento) {
+  tocar(false);
+  document.body.classList.toggle("parado", !comMovimento);
+  V = inicios[i]; desenhar(i);
+  $("cena").getBoundingClientRect(); document.body.classList.remove("parado");
+  $("tocar").textContent = "Continuar";
+}
+function vizinho(d) {
+  const i = Math.max(0, atual);
+  if (detalhado) return Math.max(0, Math.min(passos.length - 1, i + d));
+  const g = Math.max(0, Math.min(grupos.length - 1, passos[i].g + d));
+  return passos.findLastIndex(q => q.g === g);
+}
+$("tocar").onclick = () => tocar(!tocando);
+$("avancar").onclick = () => irPara(vizinho(1), true);
+$("voltar").onclick = () => irPara(vizinho(-1), true);
+$("zerar").onclick = () => { tocar(false); saltar(0); $("tocar").textContent = "Iniciar"; };
+$("velocidade").onchange = e => document.documentElement.style.setProperty("--andar", .55 / Math.max(1, +e.target.value) + "s");
+$("detalhe").onchange = e => { const i = atual; detalhado = e.target.checked; calcularTempos();
+  $(detalhado ? "numeros" : "secao-registro").before($("dentro"));
+  V = inicios[i]; mostrarPasso(i); desenhar(i); };
+const buscar = ev => {
+  const r = linha.getBoundingClientRect(), t = Math.max(0, Math.min(T, ((ev.clientX - r.left) / r.width * LARG - ESQ) / (LARG - ESQ - 12) * T));
+  const i = passos.findLastIndex(q => q.t <= t); saltar(inicios[i] + pausas[i] + (t - passos[i].t) * SEG_POR_MIN);
+};
+linha.onpointerdown = ev => { linha.setPointerCapture(ev.pointerId); buscar(ev); };
+linha.onpointermove = ev => { if (ev.buttons) buscar(ev); };
+document.addEventListener("keydown", ev => {
+  if (/BUTTON|SELECT|INPUT/.test(ev.target.tagName) && ev.key === " " || ev.target.tagName === "SELECT") return;
+  const acao = { " ": "tocar", ArrowRight: "avancar", ArrowLeft: "voltar" }[ev.key];
+  if (acao) { ev.preventDefault(); $(acao).click(); }
+});
+calcularTempos(); saltar(0);
+</script>
+</body>
+</html>
